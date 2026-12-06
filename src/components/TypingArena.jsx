@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useMemo } from 'react';
+import { useEffect, useRef, useState, useMemo, useCallback } from 'react';
 import { useTyping } from '../hooks/useTyping';
 import { useSettings } from '../context/SettingsContext';
 import { tokenizeCpp, getTokenClass } from '../utils/highlighting';
@@ -55,14 +55,63 @@ export default function TypingArena({ problem, onBack, onNext }) {
         }
     }, [typed]);
 
-    const handleRetry = () => {
+    const handleRetry = useCallback(() => {
         reset();
         setShowResults(false);
         setSavedResult(false);
         if (containerRef.current) {
             containerRef.current.focus();
         }
-    };
+    }, [reset]);
+
+    const handleNext = useCallback(() => {
+        if (!onNext) return;
+        setShowResults(false);
+        setSavedResult(false);
+        onNext();
+    }, [onNext]);
+
+    const closeSettings = useCallback(() => {
+        setIsSettingsOpen(false);
+        requestAnimationFrame(() => {
+            containerRef.current?.focus();
+        });
+    }, []);
+
+    // Arena keyboard shortcuts (work mid-drill and on results screen without reaching for the mouse)
+    useEffect(() => {
+        const onWindowKeyDown = (e) => {
+            if (e.key === 'Escape' && isSettingsOpen) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                closeSettings();
+                return;
+            }
+
+            if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+                if (e.code === 'KeyR') {
+                    e.preventDefault();
+                    if (isSettingsOpen) closeSettings();
+                    handleRetry();
+                } else if (e.code === 'KeyN' && onNext) {
+                    e.preventDefault();
+                    if (isSettingsOpen) closeSettings();
+                    handleNext();
+                } else if (e.code === 'KeyS') {
+                    e.preventDefault();
+                    if (showResults) return;
+                    if (isSettingsOpen) {
+                        closeSettings();
+                    } else {
+                        setIsSettingsOpen(true);
+                    }
+                }
+            }
+        };
+
+        window.addEventListener('keydown', onWindowKeyDown, { capture: true });
+        return () => window.removeEventListener('keydown', onWindowKeyDown, { capture: true });
+    }, [isSettingsOpen, showResults, onNext, handleRetry, handleNext, closeSettings]);
 
     const tokens = useMemo(() => tokenizeCpp(problem.code), [problem.code]);
 
@@ -92,7 +141,7 @@ export default function TypingArena({ problem, onBack, onNext }) {
                 charsTyped={typed.length}
                 totalChars={problem.code.length}
                 onRetry={handleRetry}
-                onNext={onNext}
+                onNext={onNext ? handleNext : undefined}
                 onBack={onBack}
             />
         );
@@ -181,7 +230,7 @@ export default function TypingArena({ problem, onBack, onNext }) {
                             setIsSettingsOpen(true);
                         }}
                         className="p-1.5 rounded-lg bg-surface hover:bg-surface-hover border border-border text-dimmed hover:text-text transition-colors"
-                        title="Settings"
+                        title="Settings (Alt+S)"
                     >
                         ⚙️
                     </button>
@@ -275,14 +324,29 @@ export default function TypingArena({ problem, onBack, onNext }) {
 
             {/* Bottom Status & Key Hints Bar */}
             <div className="py-2.5 px-8 border-t border-border/60 bg-surface/20 flex items-center justify-between text-xs text-dimmed">
-                <div className="flex items-center gap-4">
+                <div className="flex items-center gap-4 flex-wrap">
                     <span><kbd className="px-1.5 py-0.5 bg-surface border border-border rounded text-[10px] text-text font-bold">Ctrl+Enter</kbd> End & view stats</span>
                     <span>•</span>
-                    <span><kbd className="px-1.5 py-0.5 bg-surface border border-border rounded text-[10px] text-text font-bold">Esc</kbd> Exit</span>
-                    <span>•</span>
-                    <button onClick={handleRetry} className="hover:text-primary transition-colors flex items-center gap-1">
-                        <span>↻</span> Reset
+                    <button onClick={handleRetry} title="Reset drill (Alt+R)" className="hover:text-primary transition-colors flex items-center gap-1.5 cursor-pointer">
+                        <kbd className="px-1.5 py-0.5 bg-surface border border-border rounded text-[10px] text-text font-bold">Alt+R</kbd>
+                        <span>↻ Reset</span>
                     </button>
+                    {onNext && (
+                        <>
+                            <span>•</span>
+                            <button onClick={handleNext} title="Next problem (Alt+N)" className="hover:text-primary transition-colors flex items-center gap-1.5 cursor-pointer">
+                                <kbd className="px-1.5 py-0.5 bg-surface border border-border rounded text-[10px] text-text font-bold">Alt+N</kbd>
+                                <span>Next →</span>
+                            </button>
+                        </>
+                    )}
+                    <span>•</span>
+                    <button onClick={() => setIsSettingsOpen(true)} title="Settings (Alt+S)" className="hover:text-primary transition-colors flex items-center gap-1.5 cursor-pointer">
+                        <kbd className="px-1.5 py-0.5 bg-surface border border-border rounded text-[10px] text-text font-bold">Alt+S</kbd>
+                        <span>Settings</span>
+                    </button>
+                    <span>•</span>
+                    <span><kbd className="px-1.5 py-0.5 bg-surface border border-border rounded text-[10px] text-text font-bold">Esc</kbd> Exit</span>
                 </div>
                 <div className="flex items-center gap-3">
                     {prevProgress && prevProgress.bestWpm > 0 && (
@@ -291,7 +355,7 @@ export default function TypingArena({ problem, onBack, onNext }) {
                 </div>
             </div>
 
-            <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
+            <SettingsModal isOpen={isSettingsOpen} onClose={closeSettings} />
         </div>
     );
 }
